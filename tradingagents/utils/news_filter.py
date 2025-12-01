@@ -148,27 +148,39 @@ class NewsRelevanceFilter:
         
         logger.info(f"[过滤器] 开始过滤新闻，原始数量: {len(news_df)}条，最低评分阈值: {min_score}")
         
-        filtered_news = []
+        # Get column names for title and content
+        title_col = '新闻标题' if '新闻标题' in news_df.columns else '标题' if '标题' in news_df.columns else None
+        content_col = '新闻内容' if '新闻内容' in news_df.columns else '内容' if '内容' in news_df.columns else None
         
-        for idx, row in news_df.iterrows():
-            title = row.get('新闻标题', row.get('标题', ''))
-            content = row.get('新闻内容', row.get('内容', ''))
+        filtered_indices = []
+        scores = []
+        
+        # Use itertuples() for better performance (10-100x faster than iterrows())
+        # itertuples() returns named tuples which are more memory efficient
+        for row in news_df.itertuples(index=True):
+            idx = row.Index
+            # Access columns by attribute name, with fallback for missing columns
+            title = getattr(row, title_col, '') if title_col and hasattr(row, title_col) else ''
+            content = getattr(row, content_col, '') if content_col and hasattr(row, content_col) else ''
+            
+            # Handle None values
+            title = title if title else ''
+            content = content if content else ''
             
             # 计算相关性评分
             score = self.calculate_relevance_score(title, content)
             
             if score >= min_score:
-                row_dict = row.to_dict()
-                row_dict['relevance_score'] = score
-                filtered_news.append(row_dict)
-                
+                filtered_indices.append(idx)
+                scores.append(score)
                 logger.debug(f"[过滤器] 保留新闻 (评分: {score:.1f}): {title[:50]}...")
             else:
                 logger.debug(f"[过滤器] 过滤新闻 (评分: {score:.1f}): {title[:50]}...")
         
         # 创建过滤后的DataFrame
-        if filtered_news:
-            filtered_df = pd.DataFrame(filtered_news)
+        if filtered_indices:
+            filtered_df = news_df.loc[filtered_indices].copy()
+            filtered_df['relevance_score'] = scores
             # 按相关性评分排序
             filtered_df = filtered_df.sort_values('relevance_score', ascending=False)
             logger.info(f"[过滤器] 过滤完成，保留 {len(filtered_df)}条 新闻")
@@ -308,5 +320,6 @@ if __name__ == "__main__":
     
     if not filtered_news.empty:
         print("\n过滤后的新闻:")
-        for _, row in filtered_news.iterrows():
-            print(f"- {row['新闻标题']} (评分: {row['relevance_score']:.1f})")
+        # Use itertuples() for better performance
+        for row in filtered_news.itertuples():
+            print(f"- {row.新闻标题} (评分: {row.relevance_score:.1f})")
